@@ -8,5 +8,7 @@ Build files for the self-hosted AutoCompute platform on free hosting.
 | `rest/` | CosmoBase REST (PostgREST) |
 | `storage/` | CosmoBase object storage (storage-api) |
 | `gateway/` | One HTTPS origin that serves `/auth/v1`, `/rest/v1` and `/storage/v1` |
+| `runtime-router/` | Sends Panel runtime calls to the runtime host that owns each application (more than one free runtime host) |
+| `db/` | SQL fixes for the database schema (`storage-schema.sql`: grants, RLS + service_role policies, cascade + prefix cleanup for the storage API) |
 
 Secrets are set as service environment variables on the host, never in this repository.
