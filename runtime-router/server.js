@@ -6,6 +6,9 @@
 //   - POST /deployments          -> host chosen by body.projectSlug
 //   - /deployments/{id}[/...]    -> host that owns deployment {id}
 //   - /proxy/{id}/...            -> host that owns deployment {id}
+// An application can move to another host while an older deployment of it stays
+// on the previous one. When the owner does not know a deployment, stop, delete
+// and status calls are offered to the other hosts, so it can still be removed.
 // Deployment -> project slug comes from CosmoBase REST and is cached.
 //
 // Environment:
@@ -26,6 +29,8 @@ const STATE_KEY = String(process.env.STATE_KEY || '');
 const MAX_DEPLOY_BODY = 2 * 1024 * 1024;
 const UPSTREAM_TIMEOUT_MS = 240000;
 const hostCache = new Map();
+const ALL_HOSTS = [...new Set([DEFAULT_HOST, ...Object.values(BY_SLUG).map((h) => String(h).replace(/\/+$/, ''))].filter(Boolean))];
+const CONTROL_TIMEOUT_MS = 20000;
 
 function hostForSlug(slug) {
   const m = slug && BY_SLUG[slug];
@@ -115,6 +120,38 @@ function forward(req, res, base, method, body) {
   else req.pipe(preq);
 }
 
+// One control call to one host, answered in memory. Null when the host did not answer.
+async function controlCall(base, req, body) {
+  const headers = {};
+  for (const name of ['authorization', 'content-type', 'accept']) if (req.headers[name]) headers[name] = req.headers[name];
+  try {
+    const res = await fetch(new URL(req.url, base + '/'), {
+      method: req.method,
+      headers,
+      body: body && body.length ? body : undefined,
+      redirect: 'manual',
+      signal: AbortSignal.timeout(CONTROL_TIMEOUT_MS),
+    });
+    return { status: res.status, type: res.headers.get('content-type') || 'application/json', body: Buffer.from(await res.arrayBuffer()) };
+  } catch {
+    return null;
+  }
+}
+
+// The owner first. Only its "not found" is worth asking the others about: any other
+// answer, or none, is the owner's to give.
+async function controlDeployment(req, res, owner) {
+  const body = req.method === 'GET' || req.method === 'HEAD' ? null : await readBody(req, MAX_DEPLOY_BODY);
+  let answer = await controlCall(owner, req, body);
+  if (answer && answer.status === 404) {
+    const others = await Promise.all(ALL_HOSTS.filter((h) => h !== owner).map((h) => controlCall(h, req, body)));
+    answer = others.find((a) => a && a.status >= 200 && a.status < 300) || answer;
+  }
+  if (!answer) answer = { status: 502, type: 'application/json', body: Buffer.from(JSON.stringify({ error: 'runtime host unreachable' })) };
+  res.writeHead(answer.status, { 'content-type': answer.type });
+  res.end(answer.body);
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     const pathname = new URL(req.url, 'http://router.local').pathname;
@@ -144,6 +181,7 @@ const server = http.createServer(async (req, res) => {
     if (m) {
       const id = decodeURIComponent(m[1]);
       const base = await hostForDeployment(id);
+      if (pathname.startsWith('/deployments/')) return await controlDeployment(req, res, base);
       forward(req, res, base, req.method, null);
       return;
     }
