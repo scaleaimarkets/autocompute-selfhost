@@ -20,7 +20,7 @@ http.createServer((req, res) => {
   req.on('end', async () => {
     let body;
     try { body = JSON.parse(raw); } catch { return send(res, 400, { error: 'bad json' }); }
-    const client = new Client({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false }, connectionTimeoutMillis: 20000 });
+    const client = new Client({ connectionString: process.env.DATABASE_URL, ssl: process.env.DATABASE_SSL === 'off' ? false : { rejectUnauthorized: false }, connectionTimeoutMillis: 20000 });
     try {
       await client.connect();
       const r = await client.query(body.sql);
