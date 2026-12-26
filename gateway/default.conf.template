@@ -17,31 +17,31 @@ server {
     }
 
     location /auth/v1/ {
-        set $up https://autocompute-auth.onrender.com;
+        set $up https://${AUTH_HOST};
         rewrite ^/auth/v1/(.*)$ /$1 break;
         proxy_ssl_server_name on;
-        proxy_ssl_name autocompute-auth.onrender.com;
-        proxy_set_header Host autocompute-auth.onrender.com;
+        proxy_ssl_name ${AUTH_HOST};
+        proxy_set_header Host ${AUTH_HOST};
         proxy_set_header X-Forwarded-Proto https;
         proxy_pass $up;
     }
 
     location /rest/v1/ {
-        set $up https://autocompute-rest.onrender.com;
+        set $up https://${REST_HOST};
         rewrite ^/rest/v1/(.*)$ /$1 break;
         proxy_ssl_server_name on;
-        proxy_ssl_name autocompute-rest.onrender.com;
-        proxy_set_header Host autocompute-rest.onrender.com;
+        proxy_ssl_name ${REST_HOST};
+        proxy_set_header Host ${REST_HOST};
         proxy_set_header X-Forwarded-Proto https;
         proxy_pass $up;
     }
 
     location /storage/v1/ {
-        set $up https://autocompute-storage.onrender.com;
+        set $up https://${STORAGE_HOST};
         rewrite ^/storage/v1/(.*)$ /$1 break;
         proxy_ssl_server_name on;
-        proxy_ssl_name autocompute-storage.onrender.com;
-        proxy_set_header Host autocompute-storage.onrender.com;
+        proxy_ssl_name ${STORAGE_HOST};
+        proxy_set_header Host ${STORAGE_HOST};
         proxy_set_header X-Forwarded-Proto https;
         proxy_pass $up;
     }
