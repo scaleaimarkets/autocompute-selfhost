@@ -145,5 +145,5 @@ create table if not exists compute_usage_counters (
   updated_at bigint,
   primary key (id)
 );
-grant select, insert, update, delete on compute_agent_jobs, compute_agent_runs, compute_cloud_services, compute_deployment_logs, compute_deployments, compute_gpu_instances, compute_invites, compute_orders, compute_security_rules, compute_sessions, compute_settings, compute_usage_counters to anon, authenticated, service_role;
+grant select, insert, update, delete on compute_agent_jobs, compute_agent_runs, compute_cloud_services, compute_deployment_logs, compute_deployments, compute_gpu_instances, compute_invites, compute_orders, compute_security_rules, compute_sessions, compute_settings, compute_usage_counters to service_role;
 notify pgrst, 'reload schema';

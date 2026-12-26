@@ -45,8 +45,8 @@ language sql stable security definer set search_path = public as $$
   select nm, folder from g;
 $$;
 
-grant select, insert, update, delete on panel_storage_objects to anon, authenticated, service_role;
-grant execute on function panel_storage_delete(text, text[]) to anon, authenticated, service_role;
-grant execute on function panel_storage_list(text, text, int, int) to anon, authenticated, service_role;
+grant select, insert, update, delete on panel_storage_objects to service_role;
+grant execute on function panel_storage_delete(text, text[]) to service_role;
+grant execute on function panel_storage_list(text, text, int, int) to service_role;
 
 notify pgrst, 'reload schema';
