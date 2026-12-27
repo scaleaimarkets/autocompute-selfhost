@@ -24,7 +24,8 @@
 }
 
 # The services close a quiet connection after a while (the database API after 30 seconds). The gateway must let go first:
-# a save sent on a connection that is just closing fails, and may not be repeated.
+# a save sent on a connection that is just closing fails, and may not be repeated. The database API also closes one,
+# without saying so, after refusing a large body unread. So a save never reuses a connection; a read is simply retried.
 (short_idle) {
 	transport http {
 		keepalive {args[0]}
@@ -147,6 +148,14 @@
 			import as_role
 			@inaddress query apikey=*
 			uri @inaddress query -apikey
+			@save not method GET HEAD OPTIONS
+			reverse_proxy @save {$REST} {
+				transport http {
+					keepalive off
+				}
+				header_up -apikey
+				header_down -Access-Control-*
+			}
 			reverse_proxy {$REST} {
 				import short_idle 15s
 				header_up -apikey
@@ -162,6 +171,14 @@
 			import as_role
 			request_header Content-Profile graphql_public
 			rewrite * /rpc/graphql
+			@save not method GET HEAD OPTIONS
+			reverse_proxy @save {$REST} {
+				transport http {
+					keepalive off
+				}
+				header_up -apikey
+				header_down -Access-Control-*
+			}
 			reverse_proxy {$REST} {
 				import short_idle 15s
 				header_up -apikey
