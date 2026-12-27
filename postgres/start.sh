@@ -11,6 +11,7 @@ docker-entrypoint.sh postgres -D /etc/postgresql \
   -c "effective_cache_size=${PG_EFFECTIVE_CACHE:-2500MB}" \
   -c "maintenance_work_mem=${PG_MAINTENANCE_MEM:-256MB}" \
   -c "max_connections=${PG_MAX_CONNECTIONS:-200}" \
+  -c "max_locks_per_transaction=${PG_MAX_LOCKS:-1024}" \
   -c "max_wal_size=${PG_MAX_WAL:-4GB}" \
   -c "wal_level=logical" \
   -c "cron.launch_active_jobs=${PG_CRON_ACTIVE:-on}" &
