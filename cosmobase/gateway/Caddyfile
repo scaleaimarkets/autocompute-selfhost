@@ -23,6 +23,14 @@
 	request_header @keyonly Authorization "Bearer {role_token}"
 }
 
+# The services close a quiet connection after a while (the database API after 30 seconds). The gateway must let go first:
+# a save sent on a connection that is just closing fails, and may not be repeated.
+(short_idle) {
+	transport http {
+		keepalive {args[0]}
+	}
+}
+
 (need_key) {
 	@nokey `{role_token} == "none"`
 	respond @nokey `{"message":"Invalid API key","hint":"Double check your API key."}` 401
@@ -140,6 +148,7 @@
 			@inaddress query apikey=*
 			uri @inaddress query -apikey
 			reverse_proxy {$REST} {
+				import short_idle 15s
 				header_up -apikey
 				header_down -Access-Control-*
 			}
@@ -154,6 +163,7 @@
 			request_header Content-Profile graphql_public
 			rewrite * /rpc/graphql
 			reverse_proxy {$REST} {
+				import short_idle 15s
 				header_up -apikey
 				header_down -Access-Control-*
 			}
@@ -166,6 +176,7 @@
 		import cors
 		uri strip_prefix /auth/v1
 		reverse_proxy {$AUTH} {
+			import short_idle 4s
 			header_down -Access-Control-*
 		}
 	}
@@ -174,6 +185,7 @@
 		import need_key
 		import as_role
 		reverse_proxy {$AUTH} {
+			import short_idle 4s
 			header_down -Access-Control-*
 		}
 	}
@@ -183,6 +195,7 @@
 		import cors
 		import as_role
 		reverse_proxy {$STORAGE} {
+			import short_idle 4s
 			header_up X-Forwarded-Prefix /storage/v1
 			header_down -Access-Control-*
 		}
@@ -212,7 +225,9 @@
 
 	handle_path /functions/v1/* {
 		import as_role
-		reverse_proxy {$FUNCTIONS}
+		reverse_proxy {$FUNCTIONS} {
+			import short_idle 4s
+		}
 	}
 
 	handle {
