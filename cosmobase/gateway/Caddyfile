@@ -70,6 +70,21 @@
 		respond "ok" 200
 	}
 
+	# Until the move, the public address hands every request unchanged to the hosted project, so applications can start
+	# using it at any time and there is only ever one live database. LIVE=new is the switch. The service's own
+	# onrender.com address always reaches the new database, for rehearsals.
+	@hosted `"{$LIVE:old}" == "old" && {http.request.host} == "{$PUBLIC_HOST}"`
+	handle @hosted {
+		reverse_proxy https://{$HOSTED} {
+			header_up Host {$HOSTED}
+			transport http {
+				keepalive 90s
+				keepalive_idle_conns_per_host 100
+				response_header_timeout 160s
+			}
+		}
+	}
+
 	@preflight method OPTIONS
 	handle @preflight {
 		header Access-Control-Allow-Origin *
