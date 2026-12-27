@@ -1,0 +1,170 @@
+{
+	admin off
+	auto_https off
+	servers {
+		trusted_proxies static private_ranges
+	}
+}
+
+# Browsers may call every service from any site, as before; access is decided by the key and row-level security.
+(cors) {
+	header {
+		Access-Control-Allow-Origin *
+		Access-Control-Expose-Headers "Content-Encoding, Content-Location, Content-Range, Content-Type, Date, Location, Range-Unit, Transfer-Encoding, X-Total-Count, X-Supabase-Api-Version"
+		-Server
+		defer
+	}
+}
+
+# New-style keys (sb_...) stand for a role: the services behind only know signed tokens. {role_token} is the token for
+# the key that was sent. A member's own token in Authorization is always left alone.
+(as_role) {
+	@keyonly `{role_token} != "none" && ({http.request.header.Authorization} == "" || {http.request.header.Authorization}.startsWith("Bearer sb_"))`
+	request_header @keyonly Authorization "Bearer {role_token}"
+}
+
+(need_key) {
+	@nokey `{role_token} == "none"`
+	respond @nokey `{"message":"Invalid API key","hint":"Double check your API key."}` 401
+}
+
+:{$PORT:8000} {
+	encode {
+		gzip 5
+		match header Content-Type application/json*
+	}
+	log {
+		output stdout
+		format filter {
+			request>uri query {
+				delete apikey
+				delete token
+				delete access_token
+			}
+			request>headers delete
+			resp_headers delete
+		}
+		level WARN
+	}
+
+	map {http.request.header.apikey} {from_header} {
+		"{$ANON_KEY}" "{$ANON_KEY}"
+		"{$SERVICE_KEY}" "{$SERVICE_KEY}"
+		"{$PUBLISHABLE_1}" "{$ANON_KEY}"
+		"{$PUBLISHABLE_2}" "{$ANON_KEY}"
+		"{$SECRET_1}" "{$SERVICE_KEY}"
+		"{$SECRET_2}" "{$SERVICE_KEY}"
+		default none
+	}
+	map {http.request.uri.query.apikey} {role_token} {
+		"{$ANON_KEY}" "{$ANON_KEY}"
+		"{$SERVICE_KEY}" "{$SERVICE_KEY}"
+		"{$PUBLISHABLE_1}" "{$ANON_KEY}"
+		"{$PUBLISHABLE_2}" "{$ANON_KEY}"
+		"{$SECRET_1}" "{$SERVICE_KEY}"
+		"{$SECRET_2}" "{$SERVICE_KEY}"
+		default "{from_header}"
+	}
+
+	handle /health {
+		respond "ok" 200
+	}
+
+	@preflight method OPTIONS
+	handle @preflight {
+		header Access-Control-Allow-Origin *
+		header Access-Control-Allow-Methods "GET, HEAD, PUT, PATCH, POST, DELETE, OPTIONS"
+		header Access-Control-Allow-Headers "{http.request.header.Access-Control-Request-Headers}"
+		header Access-Control-Max-Age 3600
+		respond 204
+	}
+
+	# The key is looked up when it is used, so it may only be removed after the checks: hence the fixed order.
+	handle_path /rest/v1/* {
+		import cors
+		route {
+			import need_key
+			import as_role
+			@inaddress query apikey=*
+			uri @inaddress query -apikey
+			reverse_proxy {$REST} {
+				header_up -apikey
+				header_down -Access-Control-*
+			}
+		}
+	}
+
+	handle /graphql/v1 {
+		import cors
+		route {
+			import need_key
+			import as_role
+			request_header Content-Profile graphql_public
+			rewrite * /rpc/graphql
+			reverse_proxy {$REST} {
+				header_up -apikey
+				header_down -Access-Control-*
+			}
+		}
+	}
+
+	# Opened from emails and by other services, so without a key.
+	@authopen path /auth/v1/verify /auth/v1/callback /auth/v1/authorize /auth/v1/health /auth/v1/sso/* /auth/v1/.well-known/*
+	handle @authopen {
+		import cors
+		uri strip_prefix /auth/v1
+		reverse_proxy {$AUTH} {
+			header_down -Access-Control-*
+		}
+	}
+	handle_path /auth/v1/* {
+		import cors
+		import need_key
+		import as_role
+		reverse_proxy {$AUTH} {
+			header_down -Access-Control-*
+		}
+	}
+
+	# Public and signed links carry no key; storage decides for each file.
+	handle_path /storage/v1/* {
+		import cors
+		import as_role
+		reverse_proxy {$STORAGE} {
+			header_up X-Forwarded-Prefix /storage/v1
+			header_down -Access-Control-*
+		}
+	}
+
+	@socket path /realtime/v1/websocket
+	handle @socket {
+		route {
+			import need_key
+			uri query apikey {role_token}
+			uri path_regexp ^.*$ /socket/websocket
+			reverse_proxy {$REALTIME} {
+				header_up Host cosmobase.realtime
+			}
+		}
+	}
+	handle_path /realtime/v1/* {
+		import cors
+		import need_key
+		import as_role
+		request_header apikey {role_token}
+		reverse_proxy {$REALTIME} {
+			header_up Host cosmobase.realtime
+			header_down -Access-Control-*
+		}
+	}
+
+	handle_path /functions/v1/* {
+		import as_role
+		reverse_proxy {$FUNCTIONS}
+	}
+
+	handle {
+		header Content-Type application/json
+		respond `{"error":"not found"}` 404
+	}
+}
