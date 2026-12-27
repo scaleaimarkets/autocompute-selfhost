@@ -46,10 +46,28 @@
 		}
 		level WARN
 	}
+	# Who still uses the old service key: its path and address, never the key.
+	log old_service_key {
+		no_hostname
+		output stdout
+		format filter {
+			request>uri query {
+				delete apikey
+				delete token
+				delete access_token
+			}
+			request>headers delete
+			resp_headers delete
+		}
+		level INFO
+	}
+	@oldkey `"{$OLD_SERVICE_KEY}" != "" && ({http.request.header.Authorization}.contains("{$OLD_SERVICE_KEY}") || {http.request.header.apikey} == "{$OLD_SERVICE_KEY}" || {http.request.uri.query.apikey} == "{$OLD_SERVICE_KEY}")`
+	log_name @oldkey old_service_key
 
 	map {http.request.header.apikey} {from_header} {
 		"{$ANON_KEY}" "{$ANON_KEY}"
 		"{$SERVICE_KEY}" "{$SERVICE_KEY}"
+		"{$OLD_SERVICE_KEY:no-old-key}" "{$OLD_SERVICE_KEY:no-old-key}"
 		"{$PUBLISHABLE_1}" "{$ANON_KEY}"
 		"{$PUBLISHABLE_2}" "{$ANON_KEY}"
 		"{$SECRET_1}" "{$SERVICE_KEY}"
@@ -59,6 +77,7 @@
 	map {http.request.uri.query.apikey} {role_token} {
 		"{$ANON_KEY}" "{$ANON_KEY}"
 		"{$SERVICE_KEY}" "{$SERVICE_KEY}"
+		"{$OLD_SERVICE_KEY:no-old-key}" "{$OLD_SERVICE_KEY:no-old-key}"
 		"{$PUBLISHABLE_1}" "{$ANON_KEY}"
 		"{$PUBLISHABLE_2}" "{$ANON_KEY}"
 		"{$SECRET_1}" "{$SERVICE_KEY}"
@@ -91,6 +110,16 @@
 				response_header_timeout 160s
 			}
 		}
+	}
+
+	# Replacing the service key. While applications move to the new one, OLD_SERVICE_KEY is taken as well. Setting
+	# OLD_SIGNED to its first two parts (header.payload) ends that: the old key is refused wherever it is sent. Only
+	# those parts are compared, because the last character of the third can change without breaking the signature.
+	@retired `"{$OLD_SIGNED}" != "" && ({http.request.header.Authorization}.contains("{$OLD_SIGNED}") || {http.request.header.apikey}.contains("{$OLD_SIGNED}") || {http.request.uri.query.apikey}.contains("{$OLD_SIGNED}"))`
+	handle @retired {
+		header Access-Control-Allow-Origin *
+		header Content-Type application/json
+		respond `{"message":"Invalid API key","hint":"This key has been replaced."}` 401
 	}
 
 	@preflight method OPTIONS
